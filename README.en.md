@@ -46,6 +46,8 @@ scoop bucket add aviscaerulea https://github.com/aviscaerulea/scoop-bucket
 scoop install minply
 ```
 
+By default, Scoop refuses to update an app that is running, so if minply is resident in the notification area, close it with "終了" (Exit) in the icon's right-click menu before running `scoop update minply`.
+
 #### Uninstalling
 
 The notification area settings and the startup registration stay in the Windows registry. `--uninstall` closes the running tray and deletes the registry settings and the logs of older versions (`%LOCALAPPDATA%\minply`). Before removing minply, run the following command.

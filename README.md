@@ -46,6 +46,8 @@ scoop bucket add aviscaerulea https://github.com/aviscaerulea/scoop-bucket
 scoop install minply
 ```
 
+Scoop は既定では動いているアプリの更新を中止するため、タスクトレイに常駐させている場合は、先にアイコンの右クリックメニューの「終了」で閉じます。閉じた後に `scoop update minply` を実行します。
+
 #### アンインストール
 
 タスクトレイの設定とスタートアップ登録は Windows のレジストリに残ります。`--uninstall` は動いているトレイを閉じ、レジストリの設定と旧版のログ（`%LOCALAPPDATA%\minply`）を削除します。minply を消す前に、次のコマンドを実行します。
