@@ -191,7 +191,7 @@ Values outside the allowed range, and invalid values, fall back to the default a
 
 - Output is fixed to the Windows default audio device. The playback device cannot be selected
 - Opus support is limited to mono and stereo (channel mapping family 0)
-- Configuration files are not reloaded while a `--session` process is resident. Changes take effect from the first playback after it exits
+- A resident `--session` process does not reload the configuration files, so changes take effect from the first playback after it exits. The exception is `[[mute]]`, which is read on every playback
 - Switching the audio device does not terminate the resident process right away. The next invocation terminates it and starts a new one for the new device
 - A browser window title shows only the tab currently displayed in that window, so a site open in a background tab does not match
 - `hold`, which keeps a `[[mute]]` or `[[volume]]` rule holding after the sound stops, works only while the tray is running
