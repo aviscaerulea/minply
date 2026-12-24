@@ -666,8 +666,8 @@ bool TryDecodeOpusBuffer(const BYTE* data, size_t size, std::vector<float>& audi
     bool streamInitialized = false;
     OpusDecoder* decoder = nullptr;
     int opusChannels = 0;
+    size_t preSkipFrames = 0;
     std::vector<float> decodedFloat;
-    // Heap-allocated PCM scratch buffer; stack allocation would consume ~180KB and risk overflow on deep call stacks
     std::vector<float> pcmBuffer(static_cast<size_t>(OPUS_MAX_FRAME_SIZE) * OPUS_MAX_CHANNELS);
     int packetCount = 0;
 
@@ -703,9 +703,6 @@ bool TryDecodeOpusBuffer(const BYTE* data, size_t size, std::vector<float>& audi
         // after a damaged page, and 0 only when the page has no more packets.
         // Skip the marker instead of stopping: the page's real packets follow
         // it, and when this is the last page nothing would read them later
-        //
-        // allocFailed is set when the output buffer cannot grow; both loops end
-        // so the cleanup below still runs and the empty result reports failure
         bool allocFailed = false;
         int packetResult;
         while ((packetResult = ogg_stream_packetout(&os, &op)) != 0) {
@@ -713,9 +710,9 @@ bool TryDecodeOpusBuffer(const BYTE* data, size_t size, std::vector<float>& audi
             packetCount++;
 
             if (packetCount == 1) {
-                // OpusHead packet carries channel count and reserves the codec context for audio packets
                 if (op.bytes >= 19 && memcmp(op.packet, "OpusHead", 8) == 0) {
                     opusChannels = op.packet[9];
+                    preSkipFrames = static_cast<size_t>(op.packet[10]) | (static_cast<size_t>(op.packet[11]) << 8);
                     // Channel mapping family != 0 needs opus_multistream_decoder; reject and limit family 0 to mono/stereo per RFC 7845
                     int channelMappingFamily = op.packet[18];
                     if (channelMappingFamily != 0 || opusChannels < 1 || opusChannels > 2) {
@@ -739,7 +736,6 @@ bool TryDecodeOpusBuffer(const BYTE* data, size_t size, std::vector<float>& audi
                 }
             }
             else if (packetCount == 2) {
-                // OpusTags (metadata) - intentionally skipped
                 continue;
             }
             else {
@@ -768,6 +764,8 @@ bool TryDecodeOpusBuffer(const BYTE* data, size_t size, std::vector<float>& audi
     if (streamInitialized) ogg_stream_clear(&os);
     ogg_sync_clear(&oy);
 
+    size_t preSkipSamples = (std::min)(preSkipFrames * opusChannels, decodedFloat.size());
+    decodedFloat.erase(decodedFloat.begin(), decodedFloat.begin() + preSkipSamples);
     if (decodedFloat.empty()) return false;
 
     audioData = ConvertFormat(decodedFloat, OPUS_OUTPUT_RATE, opusChannels,
