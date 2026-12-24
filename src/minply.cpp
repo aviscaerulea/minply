@@ -2410,14 +2410,6 @@ static DWORD WINAPI RenderThreadProc(LPVOID param) {
 }
 
 // Serve playback requests for a session and keep the receiver awake between them
-//
-// Owns the session pipe and one render thread, then shuts down after
-// config.lingerDuration seconds without a client. Creating the pipe with
-// FILE_FLAG_FIRST_PIPE_INSTANCE doubles as the single-server election: a second
-// server for the same id fails here and exits quietly.
-// Startup failures go through PrintError: the detached server has no visible
-// stderr, and the client only observes the pipe failing to appear or dropping
-// without a response, never the cause.
 static int RunServer(const wchar_t* sessionId) {
     AppConfig config = LoadConfig();
 
@@ -2441,8 +2433,6 @@ static int RunServer(const wchar_t* sessionId) {
         CoUninitialize();
         return ERR_WASAPI_INIT;
     }
-    // The render thread writes raw float frames; refuse a device whose mix
-    // format has any other layout instead of corrupting the WASAPI buffer
     if (!IsFloat32MixFormat(mixFormat)) {
         PrintError("Unsupported device mix format");
         CoTaskMemFree(mixFormat);
@@ -2516,7 +2506,6 @@ static int RunServer(const wchar_t* sessionId) {
         const std::wstring startupDeviceId = GetDefaultEndpointId();
 
         while (true) {
-            // Accept the next client, giving up once the linger window expires
             OVERLAPPED ov = {};
             ov.hEvent = connEvent;
             ResetEvent(connEvent);
@@ -2534,7 +2523,6 @@ static int RunServer(const wchar_t* sessionId) {
                 }
                 else if (err == ERROR_IO_PENDING) {
                     ULONGLONG deadline = GetTickCount64() + lingerMs;
-                    // Poll in slices so a lost device ends the linger without waiting it out
                     while (true) {
                         if (state.deviceLost) { shutdown = true; break; }
                         ULONGLONG now = GetTickCount64();
@@ -2551,6 +2539,10 @@ static int RunServer(const wchar_t* sessionId) {
                         GetOverlappedResult(pipe, &ov, &ignored, TRUE);
                     }
                 }
+                else if (err == ERROR_NO_DATA) {
+                    DisconnectNamedPipe(pipe);
+                    continue;
+                }
                 else {
                     shutdown = true;
                 }
@@ -2558,8 +2550,6 @@ static int RunServer(const wchar_t* sessionId) {
 
             if (!connected || shutdown) break;
 
-            // Bail out before taking on work the render thread can no longer do.
-            // No ack has been sent, so the client is free to retry elsewhere.
             if (state.deviceLost) {
                 DisconnectNamedPipe(pipe);
                 break;
@@ -2577,7 +2567,6 @@ static int RunServer(const wchar_t* sessionId) {
                 break;
             }
 
-            // One request per connection
             PipeRequestHeader header = {};
             std::vector<BYTE> payload;
             bool requestOk = PipeReadExact(pipe, &header, sizeof(header), PIPE_IO_TIMEOUT_MS)
@@ -2601,9 +2590,6 @@ static int RunServer(const wchar_t* sessionId) {
                 continue;
             }
 
-            // Acknowledge before any long work. The client uses this to tell
-            // "never received" (safe to retry) from "accepted and playing"
-            // (retrying would play the same audio twice).
             if (!PipeWriteAll(pipe, &PIPE_ACK_BYTE, sizeof(PIPE_ACK_BYTE), PIPE_IO_TIMEOUT_MS)) {
                 DisconnectNamedPipe(pipe);
                 continue;
@@ -2613,9 +2599,6 @@ static int RunServer(const wchar_t* sessionId) {
             bool renderWedged = false;
             std::vector<float> decoded;
             bool decoded_ok = false;
-            // Decoding expands compressed audio by a large factor, so a payload
-            // within the request cap can still exhaust memory; fail just this
-            // request instead of letting the server process die
             try {
                 decoded_ok = DecodeInput(payload.data(), payload.size(), mixFormat, decoded);
                 if (decoded_ok) PostProcess(decoded, mixFormat, config, FindVolumePercent(config));
@@ -2632,11 +2615,6 @@ static int RunServer(const wchar_t* sessionId) {
                 size_t frames = decoded.size() / mixFormat->nChannels;
                 DWORD audioMs = static_cast<DWORD>(frames * 1000ULL / mixFormat->nSamplesPerSec);
 
-                // The render thread's exit cleanup signals doneEvent only once,
-                // so a request queued after it would never be signalled and
-                // would burn the whole play margin before failing. Test
-                // deviceLost inside the same critical section: in the reverse
-                // order the cleanup still sees hasPending and signals.
                 bool renderDead = false;
                 EnterCriticalSection(&state.cs);
                 renderDead = state.deviceLost;
@@ -2653,14 +2631,10 @@ static int RunServer(const wchar_t* sessionId) {
                 else {
                     DWORD w = WaitForSingleObject(state.doneEvent, audioMs + SERVER_PLAY_MARGIN_MS);
                     if (w != WAIT_OBJECT_0) {
-                        // A timeout leaves the render thread in an unknown state (a late
-                        // doneEvent would corrupt the next request), so stop serving
                         response.exitCode = ERR_PLAYBACK_FAILED;
                         renderWedged = true;
                     }
                     else {
-                        // The render thread reports the outcome; losing the device
-                        // afterwards ends the linger but does not undo a finished playback
                         response.exitCode = state.playResult;
                         if (state.deviceLost) renderWedged = true;
 
@@ -2692,15 +2666,10 @@ static int RunServer(const wchar_t* sessionId) {
 
     } while (false);
 
-    // Close the pipe before joining the render thread so a client arriving in
-    // the shutdown window fails to connect immediately and retries against a
-    // freshly spawned server instead of losing its audio
     CloseHandle(pipe);
 
     state.stopRequested = true;
     if (renderThread) {
-        // A render thread stuck past the join timeout still uses this stack's
-        // state; tearing it down would be a use-after-free, so exit hard instead
         if (WaitForSingleObject(renderThread, RENDER_JOIN_TIMEOUT_MS) != WAIT_OBJECT_0) {
             TerminateProcess(GetCurrentProcess(), static_cast<UINT>(exitCode));
         }
