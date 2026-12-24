@@ -33,6 +33,7 @@ minply は、通知音や読み上げ音声を Windows の既定のオーディ�
 - PLY-6：minply は Opus をモノラルとステレオ（channel mapping family 0）に限って再生する
 - PLY-7：minply は Windows の既定のオーディオデバイスにだけ出力する
 - PLY-8：minply はウィンドウを出さずに再生する
+- PLY-9：複数の Opus をつないだ Ogg データ（chained stream）を受けた場合、minply は警告を出して 1 本目だけを再生する
 
 ### ガードトーン
 
@@ -129,7 +130,7 @@ minply は、通知音や読み上げ音声を Windows の既定のオーディ�
 
 ### ログ
 
-- LOG-1：エラーか設定の警告を出すとき、minply は標準エラー出力に加えて `logs\YYYY-MM-DD.log` に 1 行ずつ書く
+- LOG-1：エラーか警告を出すとき、minply は標準エラー出力に加えて `logs\YYYY-MM-DD.log` に 1 行ずつ書く
   - `logs` は `minply.exe` と同じフォルダーにある
 - LOG-2：minply は再生の成功をログに書かない
 - LOG-3：トレイを起動したとき、minply は今日を含めて `[log] retention_days` 日より古いログを削除する

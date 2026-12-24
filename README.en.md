@@ -144,7 +144,7 @@ The manual mute is released when the tray exits. The microphone/camera setting a
 
 ### Log
 
-Errors and configuration file warnings are written to standard error and also appended, one line each, to `logs\YYYY-MM-DD.log` in the same folder as `minply.exe`; successful playbacks are not logged. When a `[[volume]]` rule matches, the percentage and the matched condition are logged as well. Standard error is not visible when minply runs from a hook or while a `--session` process stays resident, so use this log to find out why a sound did not play. Each time the tray starts, old logs are deleted, keeping the last 7 days by default.
+Errors and warnings are written to standard error and also appended, one line each, to `logs\YYYY-MM-DD.log` in the same folder as `minply.exe`; successful playbacks are not logged. When a `[[volume]]` rule matches, the percentage and the matched condition are logged as well. Standard error is not visible when minply runs from a hook or while a `--session` process stays resident, so use this log to find out why a sound did not play. Each time the tray starts, old logs are deleted, keeping the last 7 days by default.
 
 ## Configuration
 
@@ -191,6 +191,7 @@ Values outside the allowed range, and invalid values, fall back to the default a
 
 - Output is fixed to the Windows default audio device. The playback device cannot be selected
 - Opus support is limited to mono and stereo (channel mapping family 0)
+- When a file contains several Opus streams joined together, only the first one is played and a warning is written
 - A resident `--session` process does not reload the configuration files, so changes take effect from the first playback after it exits. The exception is `[[mute]]`, which is read on every playback
 - Switching the audio device does not terminate the resident process right away. The next invocation terminates it and starts a new one for the new device
 - A browser window title shows only the tab currently displayed in that window, so a site open in a background tab does not match

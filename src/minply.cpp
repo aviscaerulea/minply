@@ -652,6 +652,7 @@ std::vector<float> ConvertFormat(const std::vector<float>& input,
 
 // Decode Opus/Ogg data from buffer (.opus and .ogg Opus)
 //
+// Decodes only the first link of a chained stream and warns about the rest.
 // Never lets an allocation failure escape: the ogg sync/stream states and the
 // Opus decoder are released and the call reports a plain decode failure, so
 // the linger server stays leak-free when a request exhausts memory.
@@ -696,6 +697,12 @@ bool TryDecodeOpusBuffer(const BYTE* data, size_t size, std::vector<float>& audi
                 return false;
             }
             streamInitialized = true;
+        }
+        else if (packetCount > 1 && ogg_page_bos(&og)) {
+            // RFC 3533 puts every BOS page of a link before its other pages, so
+            // a BOS page after the header packets starts the next link
+            PrintWarning("only the first of the chained Opus streams is played");
+            break;
         }
         ogg_stream_pagein(&os, &og);
 
